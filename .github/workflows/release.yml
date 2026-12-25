@@ -94,17 +94,29 @@ jobs:
 
       # Each service's manifest and signature, as the PS5 payload has
       # (src/update.c); a service won't install an update without its own.
+      # Same for the AppImages: without manifest-appimage*.json and .sig the
+      # app can only say there's a new version, never put it in place. The
+      # x86_64 one has no suffix on its manifest because that's what
+      # platform/steamdeck/platform.c asks for. Don't "fix" it.
       - name: Sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           make tools
+          sign() {
+            build/host/release-sign manifest "$TAG" "dist/$2" > "dist/$1.json"
+            build/host/release-sign sign "dist/$1.json" > "dist/$1.sig"
+            build/host/release-sign check "dist/$1.json" "dist/$1.sig"
+          }
+          V="${TAG#v}"
           for kind in "" -aarch64; do
             [ -s "dist/romm-sync-steamdeck$kind" ] || continue
-            build/host/release-sign manifest "$TAG" "dist/romm-sync-steamdeck$kind" > "dist/manifest-steamdeck$kind.json"
-            build/host/release-sign sign "dist/manifest-steamdeck$kind.json" > "dist/manifest-steamdeck$kind.sig"
-            build/host/release-sign check "dist/manifest-steamdeck$kind.json" "dist/manifest-steamdeck$kind.sig"
+            sign "manifest-steamdeck$kind" "romm-sync-steamdeck$kind"
           done
+          sign manifest-appimage "RommDeck-$V-x86_64.AppImage"
+          if [ -s "dist/RommDeck-$V-aarch64.AppImage" ]; then
+            sign manifest-appimage-aarch64 "RommDeck-$V-aarch64.AppImage"
+          fi
 
       # Every file is uploaded before the release goes public, so nobody sees
       # half of one.
@@ -115,7 +127,8 @@ jobs:
           V="${TAG#v}"
           for file in "rommdeck-$V-x86_64.tar.gz" "RommDeck-$V-x86_64.AppImage" "RommDeck-$V-x86_64.AppImage.zsync" \
                       RommDeck-Installer.desktop rommdeck-installer.sh \
-                      romm-sync-steamdeck manifest-steamdeck.json manifest-steamdeck.sig; do
+                      romm-sync-steamdeck manifest-steamdeck.json manifest-steamdeck.sig \
+                      manifest-appimage.json manifest-appimage.sig; do
             [ -s "dist/$file" ] || { echo "::error::dist/$file is missing"; exit 1; }
           done
           (cd dist && sha256sum * > SHA256SUMS)
